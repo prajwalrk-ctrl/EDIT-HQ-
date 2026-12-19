@@ -1,180 +1,74 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Clapperboard, ShieldCheck, Timer, Users, RefreshCw, Settings } from 'lucide-react'
+import { ArrowRight, Clapperboard, ShieldCheck, Timer, Users, Settings, MessageCircle, RefreshCw } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
-export default function App() {
-  const [session, setSession] = useState(null)
-  const [profile, setProfile] = useState(null)
-  const [mode, setMode] = useState('signin')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [accountType, setAccountType] = useState('client')
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
-  const [stats, setStats] = useState({ projects: 0, users: 0, applications: 0 })
-  const [settings, setSettings] = useState({ fee_enabled: false, fee_percent: 0, fee_payer: 'client', sla_start_event: 'project_created' })
-  const [saving, setSaving] = useState(false)
-  const [applications, setApplications] = useState([])
-  const [projects, setProjects] = useState([])
-  const [users, setUsers] = useState([])
-  const [editors, setEditors] = useState([])
-  const [assignments, setAssignments] = useState({})
+const panel={background:'#171628',border:'1px solid #39334f',borderRadius:14,padding:18,marginBottom:16}
+const field={display:'block',width:'100%',marginTop:7,padding:12,background:'#0c0e19',color:'#fff',border:'1px solid #39334f',borderRadius:8}
+const action={border:0,borderRadius:8,padding:'11px 15px',color:'#fff',background:'linear-gradient(100deg,#9a7bea,#7059c8)',fontWeight:700,cursor:'pointer'}
+const linkStyle={color:'#c4adff',overflowWrap:'anywhere'}
+const blank={title:'',description:'',raw_video_url:'',reference_video_url:'',budget:'',aspect_ratio:'16:9',style_notes:''}
 
-  useEffect(() => {
-    if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
-    return () => data.subscription.unsubscribe()
-  }, [])
+export default function App(){
+ const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[mode,setMode]=useState('signin')
+ const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[accountType,setAccountType]=useState('client')
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[tab,setTab]=useState('home')
+ const [stats,setStats]=useState({projects:0,users:0,applications:0}),[settings,setSettings]=useState({fee_enabled:false,fee_percent:0,fee_payer:'client',sla_start_event:'project_created'})
+ const [applications,setApplications]=useState([]),[projects,setProjects]=useState([]),[users,setUsers]=useState([]),[editors,setEditors]=useState([])
+ const [project,setProject]=useState(blank),[application,setApplication]=useState({bio:'',skills:'',sample_video_url:''})
+ const [deliveries,setDeliveries]=useState({}),[deliveryForm,setDeliveryForm]=useState({}),[conversations,setConversations]=useState([]),[activeChat,setActiveChat]=useState(null),[messages,setMessages]=useState([]),[message,setMessage]=useState('')
+ const [saving,setSaving]=useState(false)
+ const isAdmin=profile?.role==='admin'
+ const myProjects=projects.filter(p=>p.client_id===profile?.id||p.assigned_editor_id===profile?.id||isAdmin)
+ const selectedProject=projects.find(p=>p.id===activeChat?.project_id)
 
-  useEffect(() => {
-    if (!session?.user?.id) { setProfile(null); return }
-    let alive = true
-    async function load() {
-      const { data, error } = await supabase.from('profiles').select('id,display_name,email,role,is_active').eq('id', session.user.id).single()
-      if (!alive) return
-      if (error) { setNotice(error.message); return }
-      setProfile(data)
-      if (data.role === 'admin') loadAdmin()
-    }
-    async function loadAdmin() {
-      const [p, u, a, s, apps, projectRows, userRows] = await Promise.all([
-        supabase.from('projects').select('id', { count: 'exact', head: true }),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }),
-        supabase.from('editor_applications').select('id', { count: 'exact', head: true }),
-        supabase.from('platform_settings').select('fee_enabled,fee_percent,fee_payer,sla_start_event').eq('id', true).maybeSingle(),
-        supabase.from('editor_applications').select('id,editor_id,bio,skills,sample_video_url,status,admin_note,created_at').order('created_at', { ascending: false }).limit(50),
-        supabase.from('projects').select('id,title,budget,status,client_id,assigned_editor_id,created_at,due_at').order('created_at', { ascending: false }).limit(50),
-        supabase.from('profiles').select('id,display_name,email,role,is_active,created_at').order('created_at', { ascending: false }).limit(100)
-      ])
-      if (!alive) return
-      setStats({ projects: p.count || 0, users: u.count || 0, applications: a.count || 0 })
-      if (s.data) setSettings(s.data)
-      if (apps.data) setApplications(apps.data)
-      if (projectRows.data) setProjects(projectRows.data)
-      if (userRows.data) { setUsers(userRows.data); setEditors(userRows.data.filter(x => x.role === 'editor' && x.is_active)) }
-      const firstError = p.error || u.error || a.error || s.error || apps.error || projectRows.error || userRows.error
-      if (firstError) setNotice(firstError.message)
-    }
-    load()
-    return () => { alive = false }
-  }, [session])
-
-  async function authenticate(e) {
-    e.preventDefault()
-    if (!supabase) { setNotice('Supabase configuration is missing.'); return }
-    setBusy(true); setNotice('')
-    try {
-      const result = mode === 'signup'
-        ? await supabase.auth.signUp({ email, password, options: { data: { account_type: accountType, requested_role: accountType } } })
-        : await supabase.auth.signInWithPassword({ email, password })
-      if (result.error) throw result.error
-      setNotice(mode === 'signup' && !result.data.session ? 'Account created. Check your email to confirm, then sign in.' : 'Signed in successfully.')
-    } catch (err) { setNotice(err.message || 'Authentication failed.') }
-    finally { setBusy(false) }
-  }
-
-  async function reviewApplication(id, status) {
-    setNotice('')
-    const { error } = await supabase.rpc('review_editor_application_secure', { p_application_id: id, p_status: status, p_note: '' })
-    if (error) { setNotice(error.message); return }
-    setApplications(rows => rows.map(x => x.id === id ? { ...x, status } : x))
-    setNotice('Application ' + status + '.')
-  }
-
-  async function toggleUser(user) {
-    const { error } = await supabase.rpc('set_user_active_secure', { p_user_id: user.id, p_is_active: !user.is_active })
-    if (error) { setNotice(error.message); return }
-    setUsers(rows => rows.map(x => x.id === user.id ? { ...x, is_active: !user.is_active } : x))
-    setNotice(user.is_active ? 'User deactivated.' : 'User activated.')
-  }
-
-  async function assignProject(id) {
-    const editorId = assignments[id]
-    if (!editorId) { setNotice('Choose an editor first.'); return }
-    const { error } = await supabase.rpc('assign_project_secure', { p_project_id: id, p_editor_id: editorId })
-    if (error) { setNotice(error.message); return }
-    setProjects(rows => rows.map(x => x.id === id ? { ...x, assigned_editor_id: editorId, status: 'assigned' } : x))
-    setNotice('Editor assigned to project.')
-  }
-
-  async function saveSettings() {
-    setSaving(true); setNotice('')
-    const { error } = await supabase.rpc('update_platform_settings_secure', {
-      p_fee_enabled: settings.fee_enabled,
-      p_fee_percent: Number(settings.fee_percent),
-      p_fee_payer: settings.fee_payer,
-      p_sla_start_event: settings.sla_start_event
-    })
-    setSaving(false)
-    setNotice(error ? error.message : 'Platform settings saved.')
-  }
-
-  async function signOut() {
-    await supabase?.auth.signOut()
-    setSession(null); setProfile(null); setNotice('')
-  }
-
-  const panel = { background: '#171628', border: '1px solid #39334f', borderRadius: 14, padding: 18 }
-  const field = { display: 'block', width: '100%', marginTop: 7, padding: 12, background: '#0c0e19', color: '#fff', border: '1px solid #39334f', borderRadius: 8 }
-  const action = { border: 0, borderRadius: 8, padding: '12px 16px', color: '#fff', background: 'linear-gradient(100deg,#9a7bea,#7059c8)', fontWeight: 700, cursor: 'pointer' }
-
-  return <main className="shell">
-    <nav className="nav"><a className="brand" href="#"><span className="brand-mark"><Clapperboard size={20}/></span> EDIT <b>HQ</b></a><span className="nav-tag">BY CREATLANCE</span></nav>
-    {session && profile?.role === 'admin' ? <section style={{ margin: '48px 0', width: '100%' }}>
-      <div className="eyebrow"><ShieldCheck size={15}/> ADMIN CONTROL PANEL</div>
-      <h1 style={{ fontSize: 'clamp(32px,5vw,52px)', letterSpacing: -2 }}>Welcome, <em>Admin.</em></h1>
-      <p className="intro">Manage EDIT HQ platform settings and monitor activity.</p>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, margin: '24px 0' }}>
-        {[['Projects', stats.projects], ['Users', stats.users], ['Editor applications', stats.applications]].map(([name, value]) => <div key={name} style={panel}><div className="muted">{name}</div><div style={{ font: '800 30px Manrope', marginTop: 8 }}>{value}</div></div>)}
-      </div>
-      <div style={{ ...panel, marginBottom: 16 }}>
-        <h2 style={{ font: '700 22px Manrope' }}>Editor applications</h2>
-        {applications.length === 0 ? <p className="muted">No editor applications yet.</p> : applications.map(app => <div key={app.id} style={{ borderTop: '1px solid #39334f', padding: '14px 0' }}>
-          <strong>{users.find(u => u.id === app.editor_id)?.email || app.editor_id}</strong><p className="muted">{app.bio || 'No bio'} · Skills: {(app.skills || []).join(', ') || 'Not listed'}</p>
-          {app.sample_video_url && <a href={app.sample_video_url} target="_blank" rel="noreferrer" style={{ color: '#c4adff' }}>View sample video</a>}
-          <p className="muted">Status: {app.status}</p>
-          {app.status === 'pending' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={action} onClick={() => reviewApplication(app.id, 'approved')}>Approve</button><button style={{ ...action, background: '#633c50' }} onClick={() => reviewApplication(app.id, 'rejected')}>Reject</button></div>}
-        </div>)}
-      </div>
-      <div style={{ ...panel, marginBottom: 16 }}>
-        <h2 style={{ font: '700 22px Manrope' }}>Projects</h2>
-        {projects.length === 0 ? <p className="muted">No projects yet.</p> : projects.map(project => <div key={project.id} style={{ borderTop: '1px solid #39334f', padding: '14px 0' }}>
-          <strong>{project.title}</strong><p className="muted">₹{project.budget} · {project.status}</p><p className="muted">Client: {users.find(u => u.id === project.client_id)?.email || project.client_id}</p><p className="muted">Assigned editor: {users.find(u => u.id === project.assigned_editor_id)?.email || 'Not assigned'}</p>
-          {project.status !== 'completed' && project.status !== 'cancelled' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><select style={{ ...field, maxWidth: 280 }} value={assignments[project.id] || project.assigned_editor_id || ''} onChange={e => setAssignments(v => ({ ...v, [project.id]: e.target.value }))}><option value="">Choose approved editor</option>{editors.map(editor => <option key={editor.id} value={editor.id}>{editor.display_name || editor.email}</option>)}</select><button style={action} onClick={() => assignProject(project.id)}>Assign</button></div>}
-        </div>)}
-      </div>
-      <div style={{ ...panel, marginBottom: 16 }}>
-        <h2 style={{ font: '700 22px Manrope' }}>Users</h2>
-        {users.map(user => <div key={user.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, borderTop: '1px solid #39334f', padding: '12px 0' }}><div><strong>{user.display_name || user.email || user.id}</strong><p className="muted">{user.role} · {user.is_active ? 'Active' : 'Inactive'}</p></div>{user.role !== 'admin' && <button style={{ ...action, background: user.is_active ? '#633c50' : '#496b59' }} onClick={() => toggleUser(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>}</div>)}
-      </div>
-      <div style={{ ...panel, maxWidth: 620 }}>
-        <h2 style={{ font: '700 22px Manrope', display: 'flex', gap: 9, alignItems: 'center' }}><Settings size={19}/> Platform settings</h2>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10 }}><input style={{ width: 18, height: 18, margin: 0 }} type="checkbox" checked={!!settings.fee_enabled} onChange={e => setSettings(v => ({ ...v, fee_enabled: e.target.checked }))}/> Enable platform fee</label>
-        <label>Fee percentage<input style={field} type="number" min="0" max="100" step="0.01" value={settings.fee_percent} onChange={e => setSettings(v => ({ ...v, fee_percent: e.target.value }))}/></label>
-        <label>Who pays the fee<select style={field} value={settings.fee_payer} onChange={e => setSettings(v => ({ ...v, fee_payer: e.target.value }))}><option value="client">Client side</option><option value="editor">Editor side</option></select></label>
-        <label>24-hour timer starts<select style={field} value={settings.sla_start_event} onChange={e => setSettings(v => ({ ...v, sla_start_event: e.target.value }))}><option value="project_created">When project is created</option><option value="editor_claimed">When editor claims project</option></select></label>
-        <button style={{ ...action, marginTop: 12 }} disabled={saving} onClick={saveSettings}>{saving ? 'Saving…' : 'Save settings'}</button>
-      </div>
-      {notice && <p className="notice" style={{ maxWidth: 620, marginTop: 16 }}>{notice}</p>}
-      <button className="primary" style={{ maxWidth: 220 }} onClick={signOut}>Sign out <ArrowRight size={17}/></button>
-    </section> : session ? <section className="auth-card">
-      <div className="card-icon"><ShieldCheck/></div><h2>{profile ? 'Signed in' : 'Loading your profile…'}</h2><p className="muted">{session.user.email}</p>
-      {profile && <p className="notice">{profile.role === 'admin' ? 'Loading Admin dashboard…' : 'Your account role is ' + profile.role + '. Role workspace is not yet available.'}</p>}
-      {notice && <p className="notice">{notice}</p>}
-      <button className="primary" onClick={signOut}>Sign out <ArrowRight size={17}/></button>
-    </section> : <><section className="hero"><div className="eyebrow"><span className="live-dot"/> VIDEO EDITING, REIMAGINED</div>
-      <h1>Your vision.<br/><em>Edited to impact.</em></h1>
-      <p className="intro">A focused space connecting creators with skilled video editors. Share your brief, collaborate, and get your next video ready.</p>
-      <div className="features"><div><Timer/><strong>24-hour goal</strong><small>Fast turnaround workflow</small></div><div><Users/><strong>Creator + editor</strong><small>One focused workspace</small></div><div><ShieldCheck/><strong>Admin reviewed</strong><small>Delivery approval process</small></div></div>
-    </section>
-    <section className="auth-card"><div className="card-top"><div><div className="eyebrow">WELCOME TO EDIT HQ</div><h2>{mode === 'signin' ? 'Sign in' : 'Create account'}</h2></div><span className="secure">SECURE ACCESS</span></div>
-      <form onSubmit={authenticate}>{mode === 'signup' && <label>Account type<select value={accountType} onChange={e => setAccountType(e.target.value)}><option value="client">Client / Creator</option><option value="editor">Video Editor</option></select></label>}
-      <label>Email address<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com"/></label>
-      <label>Password<input type="password" minLength="6" required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 6 characters"/></label>
-      {notice && <p className="notice">{notice}</p>}<button className="primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'} <ArrowRight size={17}/></button></form>
-      <p className="switch">{mode === 'signin' ? 'New to EDIT HQ?' : 'Already have an account?'} <button onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setNotice('') }}>{mode === 'signin' ? 'Create account' : 'Sign in'}</button></p>
-    </section></>}
-    <footer><span>CREATE. CONNECT. EARN.</span><span>© {new Date().getFullYear()} EDIT HQ</span></footer>
-  </main>
+ useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>setSession(data.session));const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>data.subscription.unsubscribe()},[])
+ useEffect(()=>{if(!session?.user?.id){setProfile(null);return}let live=true;(async()=>{const {data,error}=await supabase.from('profiles').select('id,display_name,email,role,is_active').eq('id',session.user.id).single();if(!live)return;if(error){setNotice(error.message);return}setProfile(data);if(!data.is_active){setNotice('Your account is inactive. Contact Admin.');return}await loadWorkspace(data)})();return()=>{live=false}},[session])
+ async function loadWorkspace(user){
+  setNotice('')
+  const [pr,apps,people,settingsRes]=await Promise.all([
+   supabase.from('projects').select('id,client_id,assigned_editor_id,title,description,raw_video_url,reference_video_url,budget,aspect_ratio,style_notes,due_at,sla_started_at,status,fee_enabled_snapshot,fee_percent_snapshot,fee_payer_snapshot,created_at').order('created_at',{ascending:false}).limit(100),
+   user.role==='admin'?supabase.from('editor_applications').select('id,editor_id,bio,skills,sample_video_url,status,admin_note,created_at').order('created_at',{ascending:false}):supabase.from('editor_applications').select('id,editor_id,bio,skills,sample_video_url,status,admin_note,created_at').eq('editor_id',user.id).order('created_at',{ascending:false}),
+   user.role==='admin'?supabase.from('profiles').select('id,display_name,email,role,is_active,created_at').order('created_at',{ascending:false}).limit(100):Promise.resolve({data:[],error:null}),
+   user.role==='admin'?supabase.from('platform_settings').select('fee_enabled,fee_percent,fee_payer,sla_start_event').eq('id',true).maybeSingle():Promise.resolve({data:null,error:null})
+  ])
+  if(pr.error)setNotice(pr.error.message);else setProjects(pr.data||[])
+  setApplications(apps.data||[]);setUsers(people.data||[])
+  if(people.data)setEditors(people.data.filter(u=>u.role==='editor'&&u.is_active))
+  if(settingsRes.data)setSettings({...settingsRes.data,sla_start_event:settingsRes.data.sla_start_event==='project_claimed'?'project_claimed':settingsRes.data.sla_start_event})
+  if(user.role==='admin'){const [u,a]=await Promise.all([supabase.from('profiles').select('id',{count:'exact',head:true}),supabase.from('editor_applications').select('id',{count:'exact',head:true})]);setStats({projects:pr.count||pr.data?.length||0,users:u.count||0,applications:a.count||0})}
+  const mine=(pr.data||[]).filter(p=>p.client_id===user.id||p.assigned_editor_id===user.id||user.role==='admin')
+  const dlist=await Promise.all(mine.map(async p=>{const {data}=await supabase.rpc('get_released_delivery_secure',{p_project_id:p.id});return [p.id,data?.[0]||null]}))
+  setDeliveries(Object.fromEntries(dlist))
+  const {data:chats}=await supabase.from('conversations').select('id,project_id,created_by,created_at').order('created_at',{ascending:false}).limit(100)
+  setConversations(chats||[])
+ }
+ async function refresh(){if(profile)await loadWorkspace(profile)}
+ async function authenticate(e){e.preventDefault();setBusy(true);setNotice('');try{const r=mode==='signup'?await supabase.auth.signUp({email,password,options:{data:{account_type:accountType,requested_role:accountType}}}):await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;setNotice(mode==='signup'&&!r.data.session?'Account created. Confirm your email, then sign in.':'Signed in.')}catch(e){setNotice(e.message||'Authentication failed.')}finally{setBusy(false)}}
+ async function createProject(e){e.preventDefault();setBusy(true);const {data,error}=await supabase.rpc('create_project_secure',{p_title:project.title,p_description:project.description,p_raw_video_url:project.raw_video_url,p_reference_video_url:project.reference_video_url,p_budget:Number(project.budget),p_aspect_ratio:project.aspect_ratio,p_style_notes:project.style_notes});setBusy(false);if(error){setNotice(error.message);return}setNotice('Project created. Approved editors can now claim it.');setProject(blank);await refresh()}
+ async function applyEditor(e){e.preventDefault();const {error}=await supabase.rpc('create_editor_application_secure',{p_bio:application.bio,p_skills:application.skills.split(',').map(x=>x.trim()).filter(Boolean),p_sample_video_url:application.sample_video_url});if(error){setNotice(error.message);return}setNotice('Editor application submitted for Admin review.');await refresh()}
+ async function claimProject(id){const {error}=await supabase.rpc('claim_project_secure',{p_project_id:id});if(error){setNotice(error.message);return}setNotice('Project claimed. It is now assigned to you.');await refresh()}
+ async function submitDelivery(e,id){e.preventDefault();const d=deliveryForm[id]||{};const {error}=await supabase.rpc('submit_delivery_secure',{p_project_id:id,p_preview_url:d.preview_url,p_clean_url:d.clean_url});if(error){setNotice(error.message);return}setNotice('Preview and clean links submitted for Admin review.');await refresh()}
+ async function reviewApplication(id,status){const {error}=await supabase.rpc('review_editor_application_secure',{p_application_id:id,p_status:status,p_note:''});if(error){setNotice(error.message);return}setNotice('Application '+status+'.');await refresh()}
+ async function assignProject(id){const editorId=deliveryForm['assign-'+id]?.editor;if(!editorId){setNotice('Choose an approved editor.');return}const {error}=await supabase.rpc('assign_project_secure',{p_project_id:id,p_editor_id:editorId});if(error){setNotice(error.message);return}setNotice('Project assigned.');await refresh()}
+ async function toggleUser(u){const {error}=await supabase.rpc('set_user_active_secure',{p_user_id:u.id,p_is_active:!u.is_active});if(error){setNotice(error.message);return}setNotice('User status updated.');await refresh()}
+ async function deliveryAction(id,actionName){const {error}=await supabase.rpc('delivery_action_secure',{p_project_id:id,p_action:actionName});if(error){setNotice(error.message);return}setNotice('Delivery action completed.');await refresh()}
+ async function saveSettings(){setSaving(true);const {error}=await supabase.rpc('update_platform_settings_secure',{p_fee_enabled:settings.fee_enabled,p_fee_percent:Number(settings.fee_percent),p_fee_payer:settings.fee_payer,p_sla_start_event:settings.sla_start_event});setSaving(false);setNotice(error?error.message:'Platform settings saved.');}
+ async function openChat(c){setActiveChat(c);const {data,error}=await supabase.from('messages').select('id,sender_id,body,created_at').eq('conversation_id',c.id).order('created_at');if(error)setNotice(error.message);setMessages(data||[])}
+ async function openProjectChat(p){const {data,error}=await supabase.rpc('ensure_project_conversation',{p_project_id:p.id});if(error){setNotice(error.message);return}const id=data;const {data:row}=await supabase.from('conversations').select('id,project_id,created_by,created_at').eq('id',id).single();if(row){await refresh();await openChat(row);setTab('chat')}}
+ async function startAdminChat(u){const {data,error}=await supabase.rpc('create_admin_direct_conversation_secure',{p_target_user_id:u.id});if(error){setNotice(error.message);return}const {data:row}=await supabase.from('conversations').select('id,project_id,created_by,created_at').eq('id',data).single();if(row){await refresh();await openChat(row);setTab('chat')}}
+ async function sendMessage(e){e.preventDefault();if(!message.trim()||!activeChat)return;const {error}=await supabase.from('messages').insert({conversation_id:activeChat.id,sender_id:profile.id,body:message.trim()});if(error){setNotice(error.message);return}setMessage('');await openChat(activeChat)}
+ async function signOut(){await supabase.auth.signOut();setSession(null);setProfile(null);setTab('home')}
+ const btn=(label,fn,extra={})=><button style={{...action,...extra}} onClick={fn}>{label}</button>
+ const projectCard=p=><div key={p.id} style={{borderTop:'1px solid #39334f',padding:'15px 0'}}><strong>{p.title}</strong><p className="muted">{p.status} · ₹{p.budget} · Due {p.due_at?new Date(p.due_at).toLocaleString():'not set'}</p><p className="muted">{p.description}</p><p><a style={linkStyle} href={p.raw_video_url} target="_blank" rel="noreferrer">Raw video</a> · <a style={linkStyle} href={p.reference_video_url} target="_blank" rel="noreferrer">Reference</a></p>{p.style_notes&&<p className="muted">Notes: {p.style_notes}</p>}{p.fee_enabled_snapshot&&<p className="muted">Platform fee snapshot: {p.fee_percent_snapshot}% · Paid by {p.fee_payer_snapshot}</p>}{deliveries[p.id]?.preview_url&&<p><a style={linkStyle} href={deliveries[p.id].preview_url} target="_blank" rel="noreferrer">Open approved preview</a></p>}{deliveries[p.id]?.clean_url&&<p><a style={linkStyle} href={deliveries[p.id].clean_url} target="_blank" rel="noreferrer">Open released clean final</a></p>}{p.client_id===profile.id||p.assigned_editor_id===profile.id||isAdmin?btn('Open private project chat',()=>openProjectChat(p),{marginTop:7}):null}</div>
+ return <main className="shell"><nav className="nav"><a className="brand" href="#"><span className="brand-mark"><Clapperboard size={20}/></span> EDIT <b>HQ</b></a><span className="nav-tag">BY CREATLANCE</span></nav>
+ {!session?<><section className="hero"><div className="eyebrow"><span className="live-dot"/> VIDEO EDITING, REIMAGINED</div><h1>Your vision.<br/><em>Edited to impact.</em></h1><p className="intro">A focused space connecting creators with skilled video editors. Share your brief, collaborate, and get your next video ready.</p><div className="features"><div><Timer/><strong>24-hour goal</strong><small>Fast turnaround workflow</small></div><div><Users/><strong>Creator + editor</strong><small>One focused workspace</small></div><div><ShieldCheck/><strong>Admin reviewed</strong><small>Delivery approval process</small></div></div></section><section className="auth-card"><div className="card-top"><div><div className="eyebrow">WELCOME TO EDIT HQ</div><h2>{mode==='signin'?'Sign in':'Create account'}</h2></div><span className="secure">SECURE ACCESS</span></div><form onSubmit={authenticate}>{mode==='signup'&&<label>Account type<select style={field} value={accountType} onChange={e=>setAccountType(e.target.value)}><option value="client">Client / Creator</option><option value="editor">Video Editor</option></select></label>}<label>Email address<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" minLength="6" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></label>{notice&&<p className="notice">{notice}</p>}<button className="primary" disabled={busy}>{busy?'Please wait…':mode==='signin'?'Sign in':'Create account'} <ArrowRight size={17}/></button></form><p className="switch">{mode==='signin'?'New to EDIT HQ?':'Already have an account?'} <button onClick={()=>{setMode(mode==='signin'?'signup':'signin');setNotice('')}}>{mode==='signin'?'Create account':'Sign in'}</button></p></section></>:<section style={{margin:'38px 0',width:'100%'}}><div className="eyebrow"><ShieldCheck size={15}/> {profile?.role?.toUpperCase()||'LOADING'} WORKSPACE</div><h1 style={{fontSize:'clamp(30px,5vw,48px)',letterSpacing:-2}}>Welcome, <em>{profile?.display_name||session.user.email?.split('@')[0]}</em></h1><div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'20px 0'}}>{['home','projects','chat',...(isAdmin?['applications','users','settings']:[])].map(t=><button key={t} style={{...action,background:tab===t?'linear-gradient(100deg,#9a7bea,#7059c8)':'#29253b'}} onClick={()=>setTab(t)}>{t[0].toUpperCase()+t.slice(1)}</button>)}{btn('Refresh',refresh,{background:'#39334f'})}</div>{notice&&<p className="notice">{notice}</p>}
+ {tab==='home'&&<><div style={panel}><h2>Workspace overview</h2><p className="muted">Your role: {profile?.role}. Keep all project communication and delivery links inside the assigned workspace.</p>{isAdmin?<p className="muted">{stats.projects} projects · {stats.users} users · {stats.applications} applications</p>:null}</div>{profile?.role==='client'&&<div style={panel}><h2>Create a project</h2><form onSubmit={createProject}>{[['title','Project title'],['description','Description / brief'],['raw_video_url','Raw video link'],['reference_video_url','Reference video link'],['budget','Budget (INR)'],['style_notes','Editing notes']].map(([k,l])=><label key={k}>{l}<input style={field} required={['title','raw_video_url','reference_video_url','budget'].includes(k)} type={k==='budget'?'number':'text'} value={project[k]} onChange={e=>setProject(v=>({...v,[k]:e.target.value}))}/></label>)}<label>Aspect ratio<select style={field} value={project.aspect_ratio} onChange={e=>setProject(v=>({...v,aspect_ratio:e.target.value}))}><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label><button className="primary" disabled={busy}>Submit project</button></form></div>}{profile?.role==='editor'&&<div style={panel}><h2>Apply as an editor</h2><form onSubmit={applyEditor}><label>About you<textarea style={field} required value={application.bio} onChange={e=>setApplication(v=>({...v,bio:e.target.value}))}/></label><label>Skills (comma separated)<input style={field} value={application.skills} onChange={e=>setApplication(v=>({...v,skills:e.target.value}))}/></label><label>Edited sample video URL<input style={field} type="url" required value={application.sample_video_url} onChange={e=>setApplication(v=>({...v,sample_video_url:e.target.value}))}/></label><button className="primary">Submit application</button></form>{applications.map(a=><p className="muted" key={a.id}>Application status: {a.status}</p>)}</div>}{profile?.role==='editor'&&<div style={panel}><h2>Open projects</h2>{projects.filter(p=>p.status==='open').map(p=><div key={p.id}>{projectCard(p)}{btn('Claim project',()=>claimProject(p.id))}</div>)}</div>}{profile?.role==='editor'&&myProjects.map(p=><div key={p.id} style={panel}><h2>Submit delivery · {p.title}</h2><form onSubmit={e=>submitDelivery(e,p.id)}><label>Watermarked preview link<input style={field} type="url" required value={deliveryForm[p.id]?.preview_url||''} onChange={e=>setDeliveryForm(v=>({...v,[p.id]:{...v[p.id],preview_url:e.target.value}}))}/></label><label>Clean final video link<input style={field} type="url" required value={deliveryForm[p.id]?.clean_url||''} onChange={e=>setDeliveryForm(v=>({...v,[p.id]:{...v[p.id],clean_url:e.target.value}}))}/></label><button style={action}>Submit both links</button></form></div>)}</>}
+ {tab==='projects'&&<div style={panel}><h2>{isAdmin?'All projects':'Your projects'}</h2>{(isAdmin?projects:myProjects).map(projectCard)}{!projects.length&&<p className="muted">No projects yet.</p>}</div>}
+ {tab==='applications'&&isAdmin&&<div style={panel}><h2>Editor applications</h2>{applications.map(a=><div key={a.id} style={{borderTop:'1px solid #39334f',padding:'14px 0'}}><strong>{users.find(u=>u.id===a.editor_id)?.email||a.editor_id}</strong><p className="muted">{a.bio} · {(a.skills||[]).join(', ')}</p><a style={linkStyle} href={a.sample_video_url} target="_blank" rel="noreferrer">View sample</a><p className="muted">Status: {a.status}</p>{a.status==='pending'&&<div style={{display:'flex',gap:8}}>{btn('Approve',()=>reviewApplication(a.id,'approved'))}{btn('Reject',()=>reviewApplication(a.id,'rejected'),{background:'#633c50'})}</div>}</div>)}</div>}
+ {tab==='users'&&isAdmin&&<div style={panel}><h2>Users</h2>{users.map(u=><div key={u.id} style={{borderTop:'1px solid #39334f',padding:12,display:'flex',justifyContent:'space-between',gap:10,alignItems:'center'}}><div><strong>{u.display_name||u.email}</strong><p className="muted">{u.role} · {u.is_active?'Active':'Inactive'}</p></div><div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{u.role!=='admin'&&btn(u.is_active?'Deactivate':'Activate',()=>toggleUser(u),{background:u.is_active?'#633c50':'#496b59'})}{btn('Message',()=>startAdminChat(u),{background:'#39334f'})}</div></div>)}</div>}
+ {tab==='settings'&&isAdmin&&<div style={panel}><h2><Settings size={18}/> Platform settings</h2><label style={{display:'flex',gap:10,alignItems:'center'}}><input style={{width:18}} type="checkbox" checked={!!settings.fee_enabled} onChange={e=>setSettings(v=>({...v,fee_enabled:e.target.checked}))}/> Enable platform fee</label><label>Fee percentage<input style={field} type="number" min="0" max="100" step=".01" value={settings.fee_percent} onChange={e=>setSettings(v=>({...v,fee_percent:e.target.value}))}/></label><label>Fee payer<select style={field} value={settings.fee_payer} onChange={e=>setSettings(v=>({...v,fee_payer:e.target.value}))}><option value="client">Client side</option><option value="editor">Editor side</option></select></label><label>24-hour timer starts<select style={field} value={settings.sla_start_event} onChange={e=>setSettings(v=>({...v,sla_start_event:e.target.value}))}><option value="project_created">Project created</option><option value="project_claimed">Editor claims project</option></select></label>{btn(saving?'Saving…':'Save settings',saveSettings,{marginTop:12})}</div>}
+ {tab==='projects'&&isAdmin&&projects.map(p=><div key={'admin'+p.id} style={panel}><h3>Admin controls · {p.title}</h3><label>Assign / reassign editor<select style={field} value={deliveryForm['assign-'+p.id]?.editor||p.assigned_editor_id||''} onChange={e=>setDeliveryForm(v=>({...v,['assign-'+p.id]:{editor:e.target.value}}))}><option value="">Choose approved editor</option>{editors.filter(u=>applications.some(a=>a.editor_id===u.id&&a.status==='approved')).map(u=><option key={u.id} value={u.id}>{u.display_name||u.email}</option>)}</select></label>{btn('Assign editor',()=>assignProject(p.id))}{deliveries[p.id]&&<div><p className="muted">Delivery review</p>{deliveries[p.id].preview_url&&<a style={linkStyle} href={deliveries[p.id].preview_url} target="_blank" rel="noreferrer">Preview URL</a>}<p/>{deliveries[p.id].clean_url&&<a style={linkStyle} href={deliveries[p.id].clean_url} target="_blank" rel="noreferrer">Clean URL</a>}<div style={{display:'flex',gap:7,flexWrap:'wrap',marginTop:10}}>{btn('Approve preview',()=>deliveryAction(p.id,'approve_preview'))}{btn('Approve clean',()=>deliveryAction(p.id,'approve_clean'))}{btn('Release preview',()=>deliveryAction(p.id,'release_preview'))}{p.fee_enabled_snapshot&&btn('Verify external settlement',()=>deliveryAction(p.id,'verify_settlement'))}{btn('Release clean final',()=>deliveryAction(p.id,'release_clean'))}</div></div>}</div>)}
+ {tab==='chat'&&<div style={panel}><h2><MessageCircle size={18}/> Private messages</h2><div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:14}}>{conversations.map(c=><button key={c.id} style={{...action,background:activeChat?.id===c.id?'#765ec7':'#39334f'}} onClick={()=>openChat(c)}>{c.project_id?(projects.find(p=>p.id===c.project_id)?.title||'Project chat'):'Admin direct chat'}</button>)}</div>{activeChat?<><div style={{maxHeight:320,overflowY:'auto',padding:10,background:'#0c0e19',borderRadius:9}}>{messages.map(m=><p key={m.id} style={{padding:9,background:m.sender_id===profile.id?'#30264e':'#202333',borderRadius:8}}><small className="muted">{m.sender_id===profile.id?'You':'Participant'} · {new Date(m.created_at).toLocaleString()}</small><br/>{m.body}</p>)}</div><form onSubmit={sendMessage} style={{display:'flex',gap:8,marginTop:12}}><input style={{...field,margin:0}} value={message} onChange={e=>setMessage(e.target.value)} placeholder="Write a message…"/><button style={action}>Send</button></form></>:<p className="muted">Choose a conversation. Project chats are limited to the client, currently assigned editor and Admin.</p>}</div>}
+ <button className="primary" style={{maxWidth:180}} onClick={signOut}>Sign out <ArrowRight size={17}/></button></section>}
+ <footer><span>CREATE. CONNECT. EARN.</span><span>© {new Date().getFullYear()} EDIT HQ</span></footer></main>
 }

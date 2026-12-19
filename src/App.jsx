@@ -14,6 +14,11 @@ export default function App() {
   const [stats, setStats] = useState({ projects: 0, users: 0, applications: 0 })
   const [settings, setSettings] = useState({ fee_enabled: false, fee_percent: 0, fee_payer: 'client', sla_start_event: 'project_created' })
   const [saving, setSaving] = useState(false)
+  const [applications, setApplications] = useState([])
+  const [projects, setProjects] = useState([])
+  const [users, setUsers] = useState([])
+  const [editors, setEditors] = useState([])
+  const [assignments, setAssignments] = useState({})
 
   useEffect(() => {
     if (!supabase) return
@@ -33,16 +38,22 @@ export default function App() {
       if (data.role === 'admin') loadAdmin()
     }
     async function loadAdmin() {
-      const [p, u, a, s] = await Promise.all([
+      const [p, u, a, s, apps, projectRows, userRows] = await Promise.all([
         supabase.from('projects').select('id', { count: 'exact', head: true }),
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
         supabase.from('editor_applications').select('id', { count: 'exact', head: true }),
-        supabase.from('platform_settings').select('fee_enabled,fee_percent,fee_payer,sla_start_event').eq('id', true).maybeSingle()
+        supabase.from('platform_settings').select('fee_enabled,fee_percent,fee_payer,sla_start_event').eq('id', true).maybeSingle(),
+        supabase.from('editor_applications').select('id,editor_id,bio,skills,sample_video_url,status,admin_note,created_at').order('created_at', { ascending: false }).limit(50),
+        supabase.from('projects').select('id,title,budget,status,client_id,assigned_editor_id,created_at,due_at').order('created_at', { ascending: false }).limit(50),
+        supabase.from('profiles').select('id,display_name,email,role,is_active,created_at').order('created_at', { ascending: false }).limit(100)
       ])
       if (!alive) return
       setStats({ projects: p.count || 0, users: u.count || 0, applications: a.count || 0 })
       if (s.data) setSettings(s.data)
-      const firstError = p.error || u.error || a.error || s.error
+      if (apps.data) setApplications(apps.data)
+      if (projectRows.data) setProjects(projectRows.data)
+      if (userRows.data) { setUsers(userRows.data); setEditors(userRows.data.filter(x => x.role === 'editor' && x.is_active)) }
+      const firstError = p.error || u.error || a.error || s.error || apps.error || projectRows.error || userRows.error
       if (firstError) setNotice(firstError.message)
     }
     load()
@@ -61,6 +72,30 @@ export default function App() {
       setNotice(mode === 'signup' && !result.data.session ? 'Account created. Check your email to confirm, then sign in.' : 'Signed in successfully.')
     } catch (err) { setNotice(err.message || 'Authentication failed.') }
     finally { setBusy(false) }
+  }
+
+  async function reviewApplication(id, status) {
+    setNotice('')
+    const { error } = await supabase.rpc('review_editor_application_secure', { p_application_id: id, p_status: status, p_note: '' })
+    if (error) { setNotice(error.message); return }
+    setApplications(rows => rows.map(x => x.id === id ? { ...x, status } : x))
+    setNotice('Application ' + status + '.')
+  }
+
+  async function toggleUser(user) {
+    const { error } = await supabase.rpc('set_user_active_secure', { p_user_id: user.id, p_is_active: !user.is_active })
+    if (error) { setNotice(error.message); return }
+    setUsers(rows => rows.map(x => x.id === user.id ? { ...x, is_active: !user.is_active } : x))
+    setNotice(user.is_active ? 'User deactivated.' : 'User activated.')
+  }
+
+  async function assignProject(id) {
+    const editorId = assignments[id]
+    if (!editorId) { setNotice('Choose an editor first.'); return }
+    const { error } = await supabase.rpc('assign_project_secure', { p_project_id: id, p_editor_id: editorId })
+    if (error) { setNotice(error.message); return }
+    setProjects(rows => rows.map(x => x.id === id ? { ...x, assigned_editor_id: editorId, status: 'assigned' } : x))
+    setNotice('Editor assigned to project.')
   }
 
   async function saveSettings() {
@@ -92,6 +127,26 @@ export default function App() {
       <p className="intro">Manage EDIT HQ platform settings and monitor activity.</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, margin: '24px 0' }}>
         {[['Projects', stats.projects], ['Users', stats.users], ['Editor applications', stats.applications]].map(([name, value]) => <div key={name} style={panel}><div className="muted">{name}</div><div style={{ font: '800 30px Manrope', marginTop: 8 }}>{value}</div></div>)}
+      </div>
+      <div style={{ ...panel, marginBottom: 16 }}>
+        <h2 style={{ font: '700 22px Manrope' }}>Editor applications</h2>
+        {applications.length === 0 ? <p className="muted">No editor applications yet.</p> : applications.map(app => <div key={app.id} style={{ borderTop: '1px solid #39334f', padding: '14px 0' }}>
+          <strong>{users.find(u => u.id === app.editor_id)?.email || app.editor_id}</strong><p className="muted">{app.bio || 'No bio'} · Skills: {(app.skills || []).join(', ') || 'Not listed'}</p>
+          {app.sample_video_url && <a href={app.sample_video_url} target="_blank" rel="noreferrer" style={{ color: '#c4adff' }}>View sample video</a>}
+          <p className="muted">Status: {app.status}</p>
+          {app.status === 'pending' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={action} onClick={() => reviewApplication(app.id, 'approved')}>Approve</button><button style={{ ...action, background: '#633c50' }} onClick={() => reviewApplication(app.id, 'rejected')}>Reject</button></div>}
+        </div>)}
+      </div>
+      <div style={{ ...panel, marginBottom: 16 }}>
+        <h2 style={{ font: '700 22px Manrope' }}>Projects</h2>
+        {projects.length === 0 ? <p className="muted">No projects yet.</p> : projects.map(project => <div key={project.id} style={{ borderTop: '1px solid #39334f', padding: '14px 0' }}>
+          <strong>{project.title}</strong><p className="muted">₹{project.budget} · {project.status}</p><p className="muted">Client: {users.find(u => u.id === project.client_id)?.email || project.client_id}</p><p className="muted">Assigned editor: {users.find(u => u.id === project.assigned_editor_id)?.email || 'Not assigned'}</p>
+          {project.status !== 'completed' && project.status !== 'cancelled' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><select style={{ ...field, maxWidth: 280 }} value={assignments[project.id] || project.assigned_editor_id || ''} onChange={e => setAssignments(v => ({ ...v, [project.id]: e.target.value }))}><option value="">Choose approved editor</option>{editors.map(editor => <option key={editor.id} value={editor.id}>{editor.display_name || editor.email}</option>)}</select><button style={action} onClick={() => assignProject(project.id)}>Assign</button></div>}
+        </div>)}
+      </div>
+      <div style={{ ...panel, marginBottom: 16 }}>
+        <h2 style={{ font: '700 22px Manrope' }}>Users</h2>
+        {users.map(user => <div key={user.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, borderTop: '1px solid #39334f', padding: '12px 0' }}><div><strong>{user.display_name || user.email || user.id}</strong><p className="muted">{user.role} · {user.is_active ? 'Active' : 'Inactive'}</p></div>{user.role !== 'admin' && <button style={{ ...action, background: user.is_active ? '#633c50' : '#496b59' }} onClick={() => toggleUser(user)}>{user.is_active ? 'Deactivate' : 'Activate'}</button>}</div>)}
       </div>
       <div style={{ ...panel, maxWidth: 620 }}>
         <h2 style={{ font: '700 22px Manrope', display: 'flex', gap: 9, alignItems: 'center' }}><Settings size={19}/> Platform settings</h2>

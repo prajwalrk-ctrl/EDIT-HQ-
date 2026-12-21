@@ -19,7 +19,8 @@ export default function App(){
  const [project,setProject]=useState(blank),[application,setApplication]=useState({bio:'',skills:'',sample_video_url:''}),[roleChange,setRoleChange]=useState({bio:'',skills:'',sample_video_url:''})
  const [deliveries,setDeliveries]=useState({}),[deliveryForm,setDeliveryForm]=useState({}),[conversations,setConversations]=useState([]),[conversationLabels,setConversationLabels]=useState({}),[activeChat,setActiveChat]=useState(null),[messages,setMessages]=useState([]),[message,setMessage]=useState('')
  const [saving,setSaving]=useState(false),[notifications,setNotifications]=useState([]),[clock,setClock]=useState(Date.now())
- const isAdmin=profile?.role==='admin'\n const unreadNotifications=notifications.filter(n=>!n.read_at).length
+ const isAdmin=profile?.role==='admin'
+ const unreadNotifications=notifications.filter(n=>!n.read_at).length
  const myProjects=projects.filter(p=>p.client_id===profile?.id||p.assigned_editor_id===profile?.id||isAdmin)
  const selectedProject=projects.find(p=>p.id===activeChat?.project_id)
 

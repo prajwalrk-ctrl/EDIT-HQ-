@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Clapperboard, ShieldCheck, Timer, Users, Settings, MessageCircle, RefreshCw, Bell } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
-const panel={background:'#211438',border:'1px solid #594276',borderRadius:14,padding:18,marginBottom:16}
+const panel={background:'#211438',color:'#fff',border:'1px solid #594276',borderRadius:14,padding:18,marginBottom:16}
 const field={display:'block',width:'100%',marginTop:7,padding:12,background:'#130d20',color:'#fff',border:'1px solid #594276',borderRadius:8}
 const action={border:0,borderRadius:8,padding:'11px 15px',color:'#fff',background:'linear-gradient(100deg,#c6a7ff,#7546c8)',fontWeight:700,cursor:'pointer'}
 const linkStyle={color:'#ddc9ff',overflowWrap:'anywhere'}

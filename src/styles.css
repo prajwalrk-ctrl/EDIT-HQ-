@@ -4,3 +4,24 @@
 /* Keep all workspace tab text bright white for clear contrast. */
 .workspace,.workspace h1,.workspace h1 em,.workspace h2,.workspace h3,.workspace h4,.workspace p,.workspace span,.workspace small,.workspace strong,.workspace label,.workspace .muted,.workspace .eyebrow,.workspace footer{color:#fff !important}
 .workspace a{color:#fff !important;text-decoration:underline}
+
+/* Professional left-side workspace navigation drawer */
+.workspace-toolbar{display:flex;align-items:center;gap:14px;margin:20px 0 24px}
+.menu-trigger{display:inline-flex;align-items:center;gap:9px;padding:12px 17px;border:1px solid #8e6bc0;border-radius:11px;background:linear-gradient(120deg,#28183f,#493064);color:#fff;font-weight:700;cursor:pointer;box-shadow:0 8px 22px #28143d22}
+.menu-trigger:hover{border-color:#d2baff;transform:translateY(-1px)}
+.workspace-hint{font-size:10px;letter-spacing:2px;font-weight:800;color:#5c4276}
+.sidebar-backdrop{position:fixed;inset:0;z-index:1000;background:#10091dbb;backdrop-filter:blur(5px);display:flex;align-items:stretch}
+.workspace-sidebar{width:min(290px,84vw);height:100%;display:flex;flex-direction:column;padding:23px 17px;background:linear-gradient(180deg,#211438 0%,#160e24 100%);border-right:1px solid #74569a;box-shadow:18px 0 55px #09051088;animation:sidebarIn .2s ease-out}
+@keyframes sidebarIn{from{transform:translateX(-18px);opacity:.7}to{transform:translateX(0);opacity:1}}
+.sidebar-heading{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 25px;border-bottom:1px solid #49345f}
+.sidebar-brand{display:flex;align-items:center;gap:10px;color:#fff;font:800 17px Manrope,sans-serif;letter-spacing:.8px}
+.sidebar-brand b{color:#c6a7ff}.sidebar-brand small{display:block;margin-top:3px;font:700 8px 'DM Sans',sans-serif;letter-spacing:1.7px;color:#bca8d5}
+.sidebar-close{display:grid;place-items:center;width:36px;height:36px;border:1px solid #594276;border-radius:10px;background:#302044;color:#fff;cursor:pointer}
+.sidebar-caption{margin:24px 10px 10px;color:#a78bc7;font-size:9px;font-weight:800;letter-spacing:1.8px}
+.sidebar-link{width:100%;display:flex;align-items:center;gap:13px;padding:12px 13px;margin:3px 0;border:1px solid transparent;border-radius:10px;background:transparent;color:#e9e0f4;text-align:left;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.sidebar-link:hover{background:#342349;border-color:#574071}
+.sidebar-link.active{background:linear-gradient(100deg,#7048a2,#493064);border-color:#a987d2;color:#fff;box-shadow:0 7px 18px #09051033}
+.sidebar-link small{margin-left:auto;padding:3px 7px;border-radius:20px;background:#d7c0ff;color:#28163c;font-size:10px;font-weight:800}
+.sidebar-spacer{flex:1;min-height:25px}
+.sidebar-footer{margin:22px 8px 3px;padding-top:16px;border-top:1px solid #49345f;color:#bba5d5;font-size:9px;font-weight:800;letter-spacing:1.8px}
+@media(max-width:700px){.workspace-toolbar{margin:16px 0 20px}.menu-trigger{padding:11px 15px}.workspace-hint{font-size:9px}.workspace-sidebar{width:min(285px,86vw)}}

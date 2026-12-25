@@ -19,7 +19,7 @@ export default function App(){
  const [userView,setUserView]=useState('client')
  const [project,setProject]=useState(blank),[application,setApplication]=useState({bio:'',skills:'',sample_video_url:''}),[roleChange,setRoleChange]=useState({bio:'',skills:'',sample_video_url:''}),[budgetOffers,setBudgetOffers]=useState({})
  const [deliveries,setDeliveries]=useState({}),[deliveryForm,setDeliveryForm]=useState({}),[conversations,setConversations]=useState([]),[conversationLabels,setConversationLabels]=useState({}),[activeChat,setActiveChat]=useState(null),[messages,setMessages]=useState([]),[message,setMessage]=useState('')
- const [saving,setSaving]=useState(false),[notifications,setNotifications]=useState([]),[clock,setClock]=useState(Date.now()),[activity,setActivity]=useState({}),[reviews,setReviews]=useState([]),[disputes,setDisputes]=useState([]),[disputeDrafts,setDisputeDrafts]=useState({}),[reviewDrafts,setReviewDrafts]=useState({}),[projectSearch,setProjectSearch]=useState(''),[projectStatus,setProjectStatus]=useState('all')const [saving,setSaving]=useState(false),[notifications,setNotifications]=useState([]),[clock,setClock]=useState(Date.now())
+ const [saving,setSaving]=useState(false),[notifications,setNotifications]=useState([]),[clock,setClock]=useState(Date.now()),[activity,setActivity]=useState({}),[reviews,setReviews]=useState([]),[disputes,setDisputes]=useState([]),[disputeDrafts,setDisputeDrafts]=useState({}),[reviewDrafts,setReviewDrafts]=useState({}),[projectSearch,setProjectSearch]=useState(''),[projectStatus,setProjectStatus]=useState('all')
  const isAdmin=profile?.role==='admin'
  const unreadNotifications=notifications.filter(n=>!n.read_at).length
  const myProjects=projects.filter(p=>p.client_id===profile?.id||p.assigned_editor_id===profile?.id||isAdmin)
@@ -43,10 +43,10 @@ export default function App(){
   if(people.data)setEditors(people.data.filter(u=>u.role==='editor'&&u.is_active))
   if(settingsRes.data)setSettings({...settingsRes.data,sla_start_event:settingsRes.data.sla_start_event==='project_claimed'?'project_claimed':settingsRes.data.sla_start_event})
   if(user.role==='admin'){const [u,a]=await Promise.all([supabase.from('profiles').select('id',{count:'exact',head:true}),supabase.from('editor_applications').select('id',{count:'exact',head:true})]);setStats({projects:pr.count||pr.data?.length||0,users:u.count||0,applications:a.count||0})}
-  const {data:notices}const {data:notices}=await supabase.from('notifications').select('id,project_id,message,created_at,read_at').order('created_at',{ascending:false}).limit(30);setNotifications(notices||[]);
+  const {data:notices}=await supabase.from('notifications').select('id,project_id,message,created_at,read_at').order('created_at',{ascending:false}).limit(30);setNotifications(notices||[]);
+  const mine=(pr.data||[]).filter(p=>p.client_id===user.id||p.assigned_editor_id===user.id||user.role==='admin')
   const [act,rev,disp]=await Promise.all([supabase.from('project_activity').select('id,project_id,event_type,summary,created_at').in('project_id',mine.map(p=>p.id)).order('created_at',{ascending:false}).limit(200),supabase.from('project_reviews').select('id,project_id,client_id,editor_id,rating,feedback,created_at').in('project_id',mine.map(p=>p.id)),supabase.from('project_disputes').select('id,project_id,reporter_id,category,description,status,admin_note,created_at,updated_at').order('created_at',{ascending:false}).limit(100)]);
   const grouped={};(act.data||[]).forEach(a=>(grouped[a.project_id]??=[]).push(a));setActivity(grouped);setReviews(rev.data||[]);setDisputes(disp.data||[]);
-  const mine=(pr.data||[]).filter(p=>p.client_id===user.id||p.assigned_editor_id===user.id||user.role==='admin')
   const linkList=await Promise.all(mine.map(async p=>{const {data}=await supabase.rpc('get_project_source_links_secure',{p_project_id:p.id});return [p.id,data?.[0]||null]}))
   setSourceLinks(Object.fromEntries(linkList))
   const dlist=await Promise.all(mine.map(async p=>{const {data}=await supabase.rpc('get_released_delivery_secure',{p_project_id:p.id});return [p.id,data?.[0]||null]}))

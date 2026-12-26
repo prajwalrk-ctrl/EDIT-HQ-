@@ -68,7 +68,7 @@ export default function App(){
   const uniqueByPair=new Map()
   for(const c of allChatRows){
    const ids=(participantMap[c.id]||[]).slice().sort()
-   const key=c.project_id?'project:'+c.project_id:'direct:'+ids.join(':')
+   const key=c.project_id?'project:'+c.project_id:(ids.length?'direct:'+ids.join(':'):'direct-unresolved:'+c.id)
    const activityAt=previews[c.id]?.created_at||c.created_at
    const existing=uniqueByPair.get(key)
    const existingAt=existing?(previews[existing.id]?.created_at||existing.created_at):null

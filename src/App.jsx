@@ -54,29 +54,40 @@ export default function App(){
   const dlist=await Promise.all(mine.map(async p=>{const {data}=await supabase.rpc('get_released_delivery_secure',{p_project_id:p.id});return [p.id,data?.[0]||null]}))
   setDeliveries(Object.fromEntries(dlist))
   if(user.role==='admin'){const {data:deliveryRows}=await supabase.from('project_deliveries').select('project_id,preview_approved,preview_released_at,clean_approved,clean_released_at,external_settlement_verified');setDeliveryAdmin(Object.fromEntries((deliveryRows||[]).map(d=>[d.project_id,d])))}else setDeliveryAdmin({})
-  const {data:chats,error:chatError}=await supabase.from('conversations').select('id,project_id,created_by,created_at').order('created_at',{ascending:false}).limit(100)
+  const {data:chats,error:chatError}=await supabase.from('conversations').select('id,project_id,created_by,created_at').order('created_at',{ascending:false}).limit(200)
   if(chatError)setNotice(chatError.message)
-  const chatRows=chats||[]
-  const {data:previewRows}=chatRows.length?await supabase.from('messages').select('id,conversation_id,body,created_at,sender_id').in('conversation_id',chatRows.map(c=>c.id)).order('created_at',{ascending:false}).limit(200):{data:[]}
+  const allChatRows=chats||[]
+  const {data:previewRows}=allChatRows.length?await supabase.from('messages').select('id,conversation_id,body,created_at,sender_id').in('conversation_id',allChatRows.map(c=>c.id)).order('created_at',{ascending:false}).limit(500):{data:[]}
   const previews={};(previewRows||[]).forEach(m=>{if(!previews[m.conversation_id])previews[m.conversation_id]=m})
+  const directRows=allChatRows.filter(c=>!c.project_id)
+  const {data:parts}=directRows.length?await supabase.from('conversation_participants').select('conversation_id,user_id').in('conversation_id',directRows.map(c=>c.id)):{data:[]}
+  // One visible thread per project or direct participant pair. Keep the most recently active
+  // conversation so repeated "Message Admin" actions continue an existing thread.
+  const participantMap={}
+  ;(parts||[]).forEach(p=>{(participantMap[p.conversation_id]??=[]).push(p.user_id)})
+  const uniqueByPair=new Map()
+  for(const c of allChatRows){
+   const ids=(participantMap[c.id]||[]).slice().sort()
+   const key=c.project_id?'project:'+c.project_id:'direct:'+ids.join(':')
+   const activityAt=previews[c.id]?.created_at||c.created_at
+   const existing=uniqueByPair.get(key)
+   const existingAt=existing?(previews[existing.id]?.created_at||existing.created_at):null
+   if(!existing||new Date(activityAt)>new Date(existingAt))uniqueByPair.set(key,c)
+  }
+  const chatRows=[...uniqueByPair.values()].sort((a,b)=>new Date(previews[b.id]?.created_at||b.created_at)-new Date(previews[a.id]?.created_at||a.created_at))
   setChatPreviews(previews)
-  chatRows.sort((a,b)=>new Date(previews[b.id]?.created_at||b.created_at)-new Date(previews[a.id]?.created_at||a.created_at))
   setConversations(chatRows)
-  const directRows=chatRows.filter(c=>!c.project_id)
-  if(directRows.length){
-   const {data:parts}=await supabase.from('conversation_participants').select('conversation_id,user_id').in('conversation_id',directRows.map(c=>c.id))
-   const labels={}
-   for(const c of directRows){
-    const other=(parts||[]).find(p=>p.conversation_id===c.id&&p.user_id!==user.id)
-    const person=(people.data||[]).find(p=>p.id===other?.user_id)
-    labels[c.id]=user.role==='admin'?(person?.display_name||person?.email||'Direct chat'):'Admin'
-   }
-   setConversationLabels(labels)
-  }else setConversationLabels({})
+  const labels={}
+  for(const c of chatRows.filter(row=>!row.project_id)){
+   const other=(participantMap[c.id]||[]).find(id=>id!==user.id)
+   const person=(people.data||[]).find(p=>p.id===other)
+   labels[c.id]=user.role==='admin'?(person?.display_name||person?.email||'Direct chat'):'Admin'
+  }
+  setConversationLabels(labels)
  }
  async function refresh(){if(profile)await loadWorkspace(profile)}
  async function authenticate(e){e.preventDefault();setBusy(true);setNotice('');try{const r=mode==='signup'?await supabase.auth.signUp({email,password,options:{data:{display_name:displayName.trim(),account_type:accountType,requested_role:accountType}}}):await supabase.auth.signInWithPassword({email,password});if(r.error)throw r.error;setNotice(mode==='signup'&&!r.data.session?'Account created. Confirm your email, then sign in.':'Signed in.')}catch(e){setNotice(e.message||'Authentication failed.')}finally{setBusy(false)}}
- async function createProject(e){e.preventDefault();const rawLinks=project.raw_video_url.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);if(!rawLinks.length||rawLinks.some(x=>{try{const u=new URL(x);return !['http:','https:'].includes(u.protocol)}catch{return true}})){setNotice('Enter one valid http:// or https:// video link per line.');return}setBusy(true);const {data,error}=await supabase.rpc('create_project_secure',{p_title:project.title,p_description:project.description,p_raw_video_url:rawLinks.join('\\n'),p_reference_video_url:project.reference_video_url,p_budget:Number(project.budget),p_aspect_ratio:project.aspect_ratio,p_style_notes:project.style_notes});setBusy(false);if(error){setNotice(error.message);return}setNotice('Project created with '+rawLinks.length+' raw video link(s). Approved editors can now view them.');setProject(blank);await refresh()}
+ async function createProject(e){e.preventDefault();const rawLinks=project.raw_video_url.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!rawLinks.length||rawLinks.some(x=>{try{const u=new URL(x);return !['http:','https:'].includes(u.protocol)}catch{return true}})){setNotice('Enter one valid http:// or https:// video link per line.');return}setBusy(true);const {data,error}=await supabase.rpc('create_project_secure',{p_title:project.title,p_description:project.description,p_raw_video_url:rawLinks.join('\n'),p_reference_video_url:project.reference_video_url,p_budget:Number(project.budget),p_aspect_ratio:project.aspect_ratio,p_style_notes:project.style_notes});setBusy(false);if(error){setNotice(error.message);return}setNotice('Project created with '+rawLinks.length+' raw video link(s). Approved editors can now view them.');setProject(blank);await refresh()}
  async function applyEditor(e){e.preventDefault();const {error}=await supabase.rpc('create_editor_application_secure',{p_bio:application.bio,p_skills:application.skills.split(',').map(x=>x.trim()).filter(Boolean),p_sample_video_url:application.sample_video_url});if(error){setNotice(error.message);return}setNotice('Editor application submitted for Admin review.');await refresh()}
  async function requestRoleChange(e){e.preventDefault();const requested=profile.role==='client'?'editor':'client';const {error}=await supabase.rpc('request_role_change_secure',{p_requested_role:requested,p_bio:roleChange.bio,p_skills:roleChange.skills.split(',').map(x=>x.trim()).filter(Boolean),p_sample_video_url:roleChange.sample_video_url});if(error){setNotice(error.message);return}setNotice('Role-change request submitted. Your current role stays active until Admin approval.');setRoleChange({bio:'',skills:'',sample_video_url:''});await refresh()}
  async function reviewRoleChange(id,status){const {error}=await supabase.rpc('review_role_change_secure',{p_request_id:id,p_status:status,p_note:''});if(error){setNotice(error.message);return}setNotice('Role-change request '+status+'. Sign out and sign in again to refresh the dashboard.');await refresh()}
